@@ -34,65 +34,184 @@ const settingsSchema = z.object({
   }),
 });
 
-// Shared bootstrap endpoint for the SPA
+// Role-scoped bootstrap endpoint for the SPA
 router.get(
   '/bootstrap',
   authenticate,
-  asyncHandler(async (_req, res) => {
-    const [
-      students,
-      companies,
-      openings,
-      applications,
-      interviews,
-      offers,
-      drives,
-      notifications,
-      users,
-      settingsRow,
-      auditLogs,
-    ] = await Promise.all([
-      prisma.student.findMany({
-        include: { resumes: { orderBy: { createdAt: 'desc' } } },
-        orderBy: { id: 'asc' },
-      }),
-      prisma.company.findMany({ orderBy: { id: 'asc' } }),
-      prisma.opening.findMany({ orderBy: { id: 'asc' } }),
-      prisma.application.findMany({ orderBy: { createdAt: 'desc' } }),
-      prisma.interview.findMany({ orderBy: [{ date: 'asc' }, { startTime: 'asc' }] }),
-      prisma.offer.findMany({ orderBy: { createdAt: 'desc' } }),
-      prisma.placementDrive.findMany({
-        include: { openings: { select: { id: true } } },
-        orderBy: { id: 'asc' },
-      }),
-      prisma.notification.findMany({ orderBy: { createdAt: 'desc' } }),
+  asyncHandler(async (req, res) => {
+    const role = req.user.role;
+    const settingsRow = await prisma.systemSetting.findUnique({ where: { id: 1 } });
+    const settings = settingsRow ? formatSettings(settingsRow) : null;
+
+    if (role === 'Student') {
+      const studentId = req.user.student?.id;
+      const [student, companies, openings, applications, interviews, offers, notifications] =
+        await Promise.all([
+          studentId
+            ? prisma.student.findUnique({
+                where: { id: studentId },
+                include: { resumes: { orderBy: { createdAt: 'desc' } } },
+              })
+            : null,
+          prisma.company.findMany({ where: { status: 'Approved' }, orderBy: { id: 'asc' } }),
+          prisma.opening.findMany({
+            where: { approvalStatus: 'Approved' },
+            orderBy: { id: 'asc' },
+          }),
+          studentId
+            ? prisma.application.findMany({
+                where: { studentId },
+                orderBy: { createdAt: 'desc' },
+              })
+            : [],
+          studentId
+            ? prisma.interview.findMany({
+                where: { studentId },
+                orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+              })
+            : [],
+          studentId
+            ? prisma.offer.findMany({
+                where: { studentId },
+                orderBy: { createdAt: 'desc' },
+              })
+            : [],
+          prisma.notification.findMany({
+            where: { userId: req.user.id },
+            orderBy: { createdAt: 'desc' },
+          }),
+        ]);
+
+      return res.json({
+        students: student ? [student] : [],
+        companies,
+        openings: openings.map(formatOpening),
+        applications,
+        interviews,
+        offers,
+        drives: [],
+        notifications: notifications.map((n) => ({
+          ...n,
+          userId: student?.id || n.userId,
+        })),
+        users: [],
+        settings,
+        auditLogs: [],
+      });
+    }
+
+    if (role === 'Recruiter') {
+      const companyId = req.user.company?.id;
+      const [company, openings] = await Promise.all([
+        companyId ? prisma.company.findUnique({ where: { id: companyId } }) : null,
+        companyId
+          ? prisma.opening.findMany({
+              where: { companyId },
+              orderBy: { id: 'asc' },
+            })
+          : [],
+      ]);
+      const openingIds = openings.map((o) => o.id);
+      const [applications, interviews, offers] = await Promise.all([
+        openingIds.length > 0
+          ? prisma.application.findMany({
+              where: { openingId: { in: openingIds } },
+              orderBy: { createdAt: 'desc' },
+            })
+          : [],
+        openingIds.length > 0
+          ? prisma.interview.findMany({
+              where: { openingId: { in: openingIds } },
+              orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+            })
+          : [],
+        openingIds.length > 0
+          ? prisma.offer.findMany({
+              where: { openingId: { in: openingIds } },
+              orderBy: { createdAt: 'desc' },
+            })
+          : [],
+      ]);
+      const applicantStudentIds = Array.from(
+        new Set(applications.map((a) => a.studentId))
+      );
+      const students =
+        applicantStudentIds.length > 0
+          ? await prisma.student.findMany({
+              where: { id: { in: applicantStudentIds } },
+              include: { resumes: { orderBy: { createdAt: 'desc' } } },
+            })
+          : [];
+
+      return res.json({
+        students,
+        companies: company ? [company] : [],
+        openings: openings.map(formatOpening),
+        applications,
+        interviews,
+        offers,
+        drives: [],
+        notifications: [],
+        users: [],
+        settings,
+        auditLogs: [],
+      });
+    }
+
+    if (role === 'TPO') {
+      const [students, companies, openings, applications, interviews, offers, drives] =
+        await Promise.all([
+          prisma.student.findMany({
+            include: { resumes: { orderBy: { createdAt: 'desc' } } },
+            orderBy: { id: 'asc' },
+          }),
+          prisma.company.findMany({ orderBy: { id: 'asc' } }),
+          prisma.opening.findMany({ orderBy: { id: 'asc' } }),
+          prisma.application.findMany({ orderBy: { createdAt: 'desc' } }),
+          prisma.interview.findMany({ orderBy: [{ date: 'asc' }, { startTime: 'asc' }] }),
+          prisma.offer.findMany({ orderBy: { createdAt: 'desc' } }),
+          prisma.placementDrive.findMany({
+            include: { openings: { select: { id: true } } },
+            orderBy: { id: 'asc' },
+          }),
+        ]);
+
+      return res.json({
+        students,
+        companies,
+        openings: openings.map(formatOpening),
+        applications,
+        interviews,
+        offers,
+        drives: drives.map((d) => ({
+          ...d,
+          openingIds: d.openings.map((o) => o.id),
+        })),
+        notifications: [],
+        users: [],
+        settings,
+        auditLogs: [],
+      });
+    }
+
+    // Admin
+    const [users, auditLogs] = await Promise.all([
       prisma.user.findMany({
         include: { student: { select: { id: true } }, company: { select: { id: true } } },
         orderBy: { id: 'asc' },
       }),
-      prisma.systemSetting.findUnique({ where: { id: 1 } }),
       prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' } }),
     ]);
 
-    const studentIdByUserId = Object.fromEntries(
-      students.map((s) => [s.userId, s.id])
-    );
-
-    res.json({
-      students,
-      companies,
-      openings: openings.map(formatOpening),
-      applications,
-      interviews,
-      offers,
-      drives: drives.map((d) => ({
-        ...d,
-        openingIds: d.openings.map((o) => o.id),
-      })),
-      notifications: notifications.map((n) => ({
-        ...n,
-        userId: studentIdByUserId[n.userId] || n.userId,
-      })),
+    return res.json({
+      students: [],
+      companies: [],
+      openings: [],
+      applications: [],
+      interviews: [],
+      offers: [],
+      drives: [],
+      notifications: [],
       users: users.map((u) => ({
         id: u.id,
         name: u.name,
@@ -103,7 +222,7 @@ router.get(
         linkedStudentId: u.student?.id || undefined,
         linkedCompanyId: u.company?.id || undefined,
       })),
-      settings: settingsRow ? formatSettings(settingsRow) : null,
+      settings,
       auditLogs,
     });
   })

@@ -13,12 +13,18 @@ import {
 import { useIPMS } from '../../context/IPMSContext';
 
 export function RecruiterApplicants() {
-  const { activeCompany, openings, applications, students, updateApplicationStatus } =
+  const { activeCompany, openings, applications, students, updateApplicationStatus, openResumeFile } =
     useIPMS();
   const { loading, error, reload, triggerError } = useListState(true);
 
-  const companyOpenings = openings.filter((o) => o.companyId === activeCompany.id);
-  const openingIds = companyOpenings.map((o) => o.id);
+  const companyOpenings = useMemo(
+    () => openings.filter((o) => o.companyId === activeCompany.id),
+    [openings, activeCompany.id]
+  );
+  const openingIds = useMemo(
+    () => companyOpenings.map((o) => o.id),
+    [companyOpenings]
+  );
 
   const [openingFilter, setOpeningFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -407,7 +413,12 @@ export function RecruiterApplicants() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setResumePreview({ student: panelStudent, resume: panelResume })}
+                    onClick={async () => {
+                      const { openedPdf } = await openResumeFile(panelStudent.id, panelResume);
+                      if (!openedPdf) {
+                        setResumePreview({ student: panelStudent, resume: panelResume });
+                      }
+                    }}
                     className="text-xs font-semibold text-[#0037b3] underline shrink-0"
                   >
                     Preview Resume

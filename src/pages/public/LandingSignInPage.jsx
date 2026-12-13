@@ -57,14 +57,22 @@ const ROLE_BUTTONS = [
   { role: 'Admin', route: '/admin/users', icon: UserCog, hint: 'R. Deshpande' },
 ];
 
+const ROLE_HOME = {
+  Student: '/student/dashboard',
+  Recruiter: '/recruiter/dashboard',
+  TPO: '/tpo/dashboard',
+  Admin: '/admin/users',
+};
+
 export function LandingSignInPage() {
   const navigate = useNavigate();
-  const { loginWithCredentials, switchDemoRole } = useIPMS();
+  const { auth, loginWithCredentials, switchDemoRole, logout } = useIPMS();
 
-  const [email, setEmail] = useState('aarav.kulkarni@college.edu');
-  const [password, setPassword] = useState('Demo@1234');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
+  const [demoLoadingRole, setDemoLoadingRole] = useState(null);
 
   const handleSignIn = async (e) => {
     e.preventDefault();
@@ -88,17 +96,27 @@ export function LandingSignInPage() {
 
     setErrors({});
     setLoading(true);
-    const role = await loginWithCredentials(email, password);
+    const result = await loginWithCredentials(email, password);
     setLoading(false);
-    if (role === 'Student') navigate('/student/dashboard');
-    else if (role === 'Recruiter') navigate('/recruiter/dashboard');
-    else if (role === 'TPO') navigate('/tpo/dashboard');
-    else if (role === 'Admin') navigate('/admin/users');
+
+    if (result?.error) {
+      setErrors({ form: result.error });
+      return;
+    }
+
+    if (result?.role && ROLE_HOME[result.role]) {
+      navigate(ROLE_HOME[result.role]);
+    }
   };
 
   const handleDemoOpen = async (role, route) => {
-    await switchDemoRole(role);
-    navigate(route);
+    if (demoLoadingRole) return;
+    setDemoLoadingRole(role);
+    const loggedRole = await switchDemoRole(role);
+    setDemoLoadingRole(null);
+    if (loggedRole) {
+      navigate(route);
+    }
   };
 
   return (
@@ -106,6 +124,37 @@ export function LandingSignInPage() {
       <PublicNavbar />
 
       <main className="max-w-7xl mx-auto px-4 md:px-6 py-8 md:py-12">
+        {auth.role && (
+          <div className="mb-6 bg-white rounded-2xl border border-[#0037b3] p-4 shadow-[0px_2px_12px_rgba(0,0,0,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-bold text-[#002068]">
+                Active Session: {auth.userName || auth.role} ({auth.role} Portal)
+              </p>
+              <p className="text-xs text-[#6B7280]">
+                You are currently signed in. Continue to your portal or sign out to switch accounts.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => logout()}
+              >
+                Sign Out
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => navigate(ROLE_HOME[auth.role] || '/')}
+              >
+                Go to {auth.role} Portal
+              </Button>
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Left Hero & Placement Journey */}
           <div className="lg:col-span-7 space-y-6">
@@ -179,7 +228,16 @@ export function LandingSignInPage() {
                 Use your institute `@college.edu` or recruiter email address.
               </p>
 
-              <form onSubmit={handleSignIn} noValidate className="mt-6 space-y-4">
+              {errors.form && (
+                <div
+                  role="alert"
+                  className="mt-4 rounded-lg bg-[#FEE2E2] border border-[#DC2626] px-3.5 py-2.5 text-xs font-semibold text-[#DC2626]"
+                >
+                  {errors.form}
+                </div>
+              )}
+
+              <form onSubmit={handleSignIn} noValidate className="mt-5 space-y-4">
                 <div>
                   <label
                     htmlFor="signin-email"
@@ -193,9 +251,10 @@ export function LandingSignInPage() {
                     value={email}
                     onChange={(e) => {
                       setEmail(e.target.value);
-                      if (errors.email) setErrors((p) => ({ ...p, email: '' }));
+                      if (errors.email || errors.form)
+                        setErrors((p) => ({ ...p, email: '', form: '' }));
                     }}
-                    placeholder="name@college.edu"
+                    placeholder="aarav.kulkarni@college.edu"
                     aria-invalid={Boolean(errors.email)}
                     aria-describedby={errors.email ? 'signin-email-error' : undefined}
                     className="w-full rounded-lg border border-[#E5E7EB] px-3.5 py-2.5 text-sm text-[#374151] focus:outline-none focus:ring-2 focus:ring-[#0037b3]"
@@ -228,7 +287,8 @@ export function LandingSignInPage() {
                     value={password}
                     onChange={(e) => {
                       setPassword(e.target.value);
-                      if (errors.password) setErrors((p) => ({ ...p, password: '' }));
+                      if (errors.password || errors.form)
+                        setErrors((p) => ({ ...p, password: '', form: '' }));
                     }}
                     placeholder="Enter your password"
                     aria-invalid={Boolean(errors.password)}
@@ -247,7 +307,11 @@ export function LandingSignInPage() {
                 </Button>
               </form>
 
-              <div className="mt-4 flex items-center justify-between text-xs text-[#6B7280]">
+              <p className="mt-3 text-xs text-[#64748B]">
+                Seeded demo password: <code className="font-semibold text-[#002068]">Demo@1234</code>
+              </p>
+
+              <div className="mt-4 pt-3 border-t border-[#E7EAF0] flex items-center justify-between text-xs text-[#6B7280]">
                 <span>New student?</span>
                 <Link
                   to="/register"
@@ -265,26 +329,28 @@ export function LandingSignInPage() {
                   Demo: open as →
                 </h3>
                 <span className="bg-[#EEF4FF] text-[#002068] rounded-full px-2.5 py-0.5 text-xs font-semibold">
-                  Shared State
+                  Role Login
                 </span>
               </div>
               <p className="mt-1 text-sm text-[#6B7280]">
-                Jump directly into any portal. Actions performed in one role immediately reflect in all other roles.
+                Sign in directly into any portal for demo evaluation. To switch roles later, sign out from the sidebar.
               </p>
 
               <div className="mt-4 grid grid-cols-2 gap-3">
                 {ROLE_BUTTONS.map((item) => {
                   const Icon = item.icon;
+                  const isLoading = demoLoadingRole === item.role;
                   return (
                     <button
                       key={item.role}
                       type="button"
+                      disabled={Boolean(demoLoadingRole)}
                       onClick={() => handleDemoOpen(item.role, item.route)}
-                      className="flex flex-col items-start gap-1.5 p-3.5 rounded-xl border border-[#E7EAF0] bg-[#F8F9FF] hover:border-[#0037b3] hover:bg-[#EEF4FF] motion-safe:transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0037b3]"
+                      className="flex flex-col items-start gap-1.5 p-3.5 rounded-xl border border-[#E7EAF0] bg-[#F8F9FF] hover:border-[#0037b3] hover:bg-[#EEF4FF] disabled:opacity-60 motion-safe:transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0037b3]"
                     >
                       <div className="flex items-center gap-2 text-[#002068] font-bold text-sm">
                         <Icon className="w-4 h-4 text-[#0037b3]" aria-hidden="true" />
-                        <span>{item.role}</span>
+                        <span>{isLoading ? 'Signing in...' : item.role}</span>
                       </div>
                       <span className="text-xs text-[#64748B]">{item.hint}</span>
                     </button>

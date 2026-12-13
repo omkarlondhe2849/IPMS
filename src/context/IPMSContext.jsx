@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import {
   INITIAL_STUDENTS,
   INITIAL_COMPANIES,
@@ -13,7 +13,13 @@ import {
   INITIAL_AUDIT_LOGS,
 } from '../data/mockData';
 import { timesOverlap } from '../utils/eligibility';
-import { IS_API_ENABLED, apiRequest, setApiToken } from '../services/apiClient';
+import {
+  IS_API_ENABLED,
+  apiRequest,
+  getApiToken,
+  setApiToken,
+  setOnUnauthorized,
+} from '../services/apiClient';
 
 const IPMSContext = createContext(null);
 
@@ -22,34 +28,64 @@ function cloneData(val) {
 }
 
 function nowTimestamp() {
-  return '2026-12-13 19:30';
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
 }
 
 function todayIso() {
-  return '2026-12-13';
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 export function IPMSProvider({ children }) {
-  const [students, setStudents] = useState(() => cloneData(INITIAL_STUDENTS));
-  const [companies, setCompanies] = useState(() => cloneData(INITIAL_COMPANIES));
-  const [openings, setOpenings] = useState(() => cloneData(INITIAL_OPENINGS));
-  const [applications, setApplications] = useState(() => cloneData(INITIAL_APPLICATIONS));
-  const [interviews, setInterviews] = useState(() => cloneData(INITIAL_INTERVIEWS));
-  const [offers, setOffers] = useState(() => cloneData(INITIAL_OFFERS));
-  const [drives, setDrives] = useState(() => cloneData(INITIAL_DRIVES));
-  const [notifications, setNotifications] = useState(() => cloneData(INITIAL_NOTIFICATIONS));
-  const [users, setUsers] = useState(() => cloneData(INITIAL_USERS));
+  const [students, setStudents] = useState(() =>
+    IS_API_ENABLED ? [] : cloneData(INITIAL_STUDENTS)
+  );
+  const [companies, setCompanies] = useState(() =>
+    IS_API_ENABLED ? [] : cloneData(INITIAL_COMPANIES)
+  );
+  const [openings, setOpenings] = useState(() =>
+    IS_API_ENABLED ? [] : cloneData(INITIAL_OPENINGS)
+  );
+  const [applications, setApplications] = useState(() =>
+    IS_API_ENABLED ? [] : cloneData(INITIAL_APPLICATIONS)
+  );
+  const [interviews, setInterviews] = useState(() =>
+    IS_API_ENABLED ? [] : cloneData(INITIAL_INTERVIEWS)
+  );
+  const [offers, setOffers] = useState(() =>
+    IS_API_ENABLED ? [] : cloneData(INITIAL_OFFERS)
+  );
+  const [drives, setDrives] = useState(() =>
+    IS_API_ENABLED ? [] : cloneData(INITIAL_DRIVES)
+  );
+  const [notifications, setNotifications] = useState(() =>
+    IS_API_ENABLED ? [] : cloneData(INITIAL_NOTIFICATIONS)
+  );
+  const [users, setUsers] = useState(() =>
+    IS_API_ENABLED ? [] : cloneData(INITIAL_USERS)
+  );
   const [settings, setSettings] = useState(() => cloneData(INITIAL_SETTINGS));
-  const [auditLogs, setAuditLogs] = useState(() => cloneData(INITIAL_AUDIT_LOGS));
+  const [auditLogs, setAuditLogs] = useState(() =>
+    IS_API_ENABLED ? [] : cloneData(INITIAL_AUDIT_LOGS)
+  );
 
   const [auth, setAuth] = useState({
     role: null,
-    activeStudentId: 'STU-001',
-    activeCompanyId: 'CMP-01',
+    userName: '',
+    email: '',
+    activeStudentId: IS_API_ENABLED ? null : 'STU-001',
+    activeCompanyId: IS_API_ENABLED ? null : 'CMP-01',
     pendingVerifyEmail: '',
     resetEmail: '',
   });
-
+  const [authLoading, setAuthLoading] = useState(() =>
+    Boolean(IS_API_ENABLED && getApiToken())
+  );
   const [toasts, setToasts] = useState([]);
 
   const dismissToast = useCallback((id) => {
@@ -67,18 +103,67 @@ export function IPMSProvider({ children }) {
   const hydrateFromBackend = useCallback(async () => {
     if (!IS_API_ENABLED) return;
     const data = await apiRequest('/bootstrap');
-    if (data.students) setStudents(data.students);
-    if (data.companies) setCompanies(data.companies);
-    if (data.openings) setOpenings(data.openings);
-    if (data.applications) setApplications(data.applications);
-    if (data.interviews) setInterviews(data.interviews);
-    if (data.offers) setOffers(data.offers);
-    if (data.drives) setDrives(data.drives);
-    if (data.notifications) setNotifications(data.notifications);
-    if (data.users) setUsers(data.users);
+    setStudents(data.students || []);
+    setCompanies(data.companies || []);
+    setOpenings(data.openings || []);
+    setApplications(data.applications || []);
+    setInterviews(data.interviews || []);
+    setOffers(data.offers || []);
+    setDrives(data.drives || []);
+    setNotifications(data.notifications || []);
+    setUsers(data.users || []);
     if (data.settings) setSettings(data.settings);
-    if (data.auditLogs) setAuditLogs(data.auditLogs);
+    setAuditLogs(data.auditLogs || []);
   }, []);
+
+  // Restore JWT session across browser refreshes when connected to backend
+  useEffect(() => {
+    if (!IS_API_ENABLED) return;
+
+    setOnUnauthorized(() => {
+      setAuth({
+        role: null,
+        userName: '',
+        email: '',
+        activeStudentId: null,
+        activeCompanyId: null,
+        pendingVerifyEmail: '',
+        resetEmail: '',
+      });
+    });
+
+    const token = getApiToken();
+    if (!token) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const me = await apiRequest('/auth/me');
+        await hydrateFromBackend();
+        if (!cancelled && me?.user) {
+          setAuth((prev) => ({
+            ...prev,
+            role: me.user.role,
+            userName: me.user.name,
+            email: me.user.email,
+            activeStudentId: me.user.studentId || null,
+            activeCompanyId: me.user.companyId || null,
+          }));
+        }
+      } catch {
+        setApiToken(null);
+      } finally {
+        if (!cancelled) setAuthLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrateFromBackend]);
 
   const runApiMutation = useCallback(
     async (fn) => {
@@ -125,7 +210,7 @@ export function IPMSProvider({ children }) {
     ]);
   }, []);
 
-  // Auth & Demo Switching
+  // Auth & Demo Login (only called from Landing page or Sign In)
   const switchDemoRole = useCallback(
     async (role, options = {}) => {
       if (IS_API_ENABLED) {
@@ -134,8 +219,8 @@ export function IPMSProvider({ children }) {
             method: 'POST',
             body: {
               role,
-              studentId: options.studentId || auth.activeStudentId,
-              companyId: options.companyId || auth.activeCompanyId,
+              studentId: options.studentId,
+              companyId: options.companyId,
             },
           });
           setApiToken(res.token);
@@ -143,52 +228,30 @@ export function IPMSProvider({ children }) {
           setAuth((prev) => ({
             ...prev,
             role: res.user.role,
-            activeStudentId: res.user.studentId || options.studentId || prev.activeStudentId,
-            activeCompanyId: res.user.companyId || options.companyId || prev.activeCompanyId,
+            userName: res.user.name,
+            email: res.user.email,
+            activeStudentId: res.user.studentId || null,
+            activeCompanyId: res.user.companyId || null,
           }));
-          addToast(`Switched view to ${role} Portal (Live DB)`, 'info');
-          return;
+          addToast(`Signed in as ${res.user.name} (${role})`, 'success');
+          return res.user.role;
         } catch (err) {
           addToast(err.message, 'error');
-          return;
+          return null;
         }
       }
 
       setAuth((prev) => ({
         ...prev,
         role,
+        userName: '',
         activeStudentId: options.studentId || prev.activeStudentId || 'STU-001',
         activeCompanyId: options.companyId || prev.activeCompanyId || 'CMP-01',
       }));
-      addToast(`Switched view to ${role} Portal`, 'info');
+      addToast(`Signed in to ${role} Portal`, 'info');
+      return role;
     },
-    [auth.activeStudentId, auth.activeCompanyId, hydrateFromBackend, addToast]
-  );
-
-  const setActiveStudentId = useCallback(
-    async (studentId) => {
-      if (IS_API_ENABLED) {
-        await switchDemoRole('Student', { studentId });
-        return;
-      }
-      setAuth((prev) => ({ ...prev, activeStudentId: studentId }));
-      const stu = students.find((s) => s.id === studentId);
-      if (stu) addToast(`Acting as student: ${stu.name}`, 'info');
-    },
-    [students, switchDemoRole, addToast]
-  );
-
-  const setActiveCompanyId = useCallback(
-    async (companyId) => {
-      if (IS_API_ENABLED) {
-        await switchDemoRole('Recruiter', { companyId });
-        return;
-      }
-      setAuth((prev) => ({ ...prev, activeCompanyId: companyId }));
-      const cmp = companies.find((c) => c.id === companyId);
-      if (cmp) addToast(`Acting as recruiter: ${cmp.name}`, 'info');
-    },
-    [companies, switchDemoRole, addToast]
+    [hydrateFromBackend, addToast]
   );
 
   const loginWithCredentials = useCallback(
@@ -204,14 +267,16 @@ export function IPMSProvider({ children }) {
           setAuth((prev) => ({
             ...prev,
             role: res.user.role,
-            activeStudentId: res.user.studentId || prev.activeStudentId,
-            activeCompanyId: res.user.companyId || prev.activeCompanyId,
+            userName: res.user.name,
+            email: res.user.email,
+            activeStudentId: res.user.studentId || null,
+            activeCompanyId: res.user.companyId || null,
           }));
           addToast(`Signed in as ${res.user.name} (${res.user.role})`, 'success');
-          return res.user.role;
+          return { role: res.user.role, error: null };
         } catch (err) {
           addToast(err.message, 'error');
-          return null;
+          return { role: null, error: err.message };
         }
       }
 
@@ -219,17 +284,20 @@ export function IPMSProvider({ children }) {
       const matchedUser = users.find((u) => u.email.toLowerCase() === normalized);
       if (matchedUser) {
         if (matchedUser.status !== 'Active') {
-          addToast('Account is deactivated. Contact the Administrator.', 'error');
-          return null;
+          const msg = 'Account is deactivated. Contact the Administrator.';
+          addToast(msg, 'error');
+          return { role: null, error: msg };
         }
         setAuth((prev) => ({
           ...prev,
           role: matchedUser.role,
+          userName: matchedUser.name,
+          email: matchedUser.email,
           activeStudentId: matchedUser.linkedStudentId || prev.activeStudentId,
           activeCompanyId: matchedUser.linkedCompanyId || prev.activeCompanyId,
         }));
         addToast(`Signed in as ${matchedUser.name} (${matchedUser.role})`, 'success');
-        return matchedUser.role;
+        return { role: matchedUser.role, error: null };
       }
 
       const matchedStudent = students.find((s) => s.email.toLowerCase() === normalized);
@@ -237,31 +305,33 @@ export function IPMSProvider({ children }) {
         setAuth((prev) => ({
           ...prev,
           role: 'Student',
+          userName: matchedStudent.name,
+          email: matchedStudent.email,
           activeStudentId: matchedStudent.id,
         }));
         addToast(`Signed in as ${matchedStudent.name} (Student)`, 'success');
-        return 'Student';
+        return { role: 'Student', error: null };
       }
 
       if (normalized.includes('tpo')) {
-        setAuth((prev) => ({ ...prev, role: 'TPO' }));
+        setAuth((prev) => ({ ...prev, role: 'TPO', userName: 'Dr. Kavita Kulkarni' }));
         addToast('Signed in as Training & Placement Officer', 'success');
-        return 'TPO';
+        return { role: 'TPO', error: null };
       }
       if (normalized.includes('admin')) {
-        setAuth((prev) => ({ ...prev, role: 'Admin' }));
+        setAuth((prev) => ({ ...prev, role: 'Admin', userName: 'Ramesh Deshpande' }));
         addToast('Signed in as System Administrator', 'success');
-        return 'Admin';
+        return { role: 'Admin', error: null };
       }
       if (normalized.includes('recruiter') || !normalized.endsWith('@college.edu')) {
-        setAuth((prev) => ({ ...prev, role: 'Recruiter' }));
+        setAuth((prev) => ({ ...prev, role: 'Recruiter', userName: 'Ananya Verma' }));
         addToast('Signed in as Recruiter (Infosys Technologies)', 'success');
-        return 'Recruiter';
+        return { role: 'Recruiter', error: null };
       }
 
-      setAuth((prev) => ({ ...prev, role: 'Student' }));
-      addToast('Signed in as Aarav Kulkarni (Student)', 'success');
-      return 'Student';
+      const msg = 'No matching account found for that email.';
+      addToast(msg, 'error');
+      return { role: null, error: msg };
     },
     [users, students, hydrateFromBackend, addToast]
   );
@@ -270,8 +340,26 @@ export function IPMSProvider({ children }) {
     if (IS_API_ENABLED) {
       await apiRequest('/auth/logout', { method: 'POST' }).catch(() => {});
       setApiToken(null);
+      setStudents([]);
+      setCompanies([]);
+      setOpenings([]);
+      setApplications([]);
+      setInterviews([]);
+      setOffers([]);
+      setDrives([]);
+      setNotifications([]);
+      setUsers([]);
+      setAuditLogs([]);
     }
-    setAuth((prev) => ({ ...prev, role: null }));
+    setAuth({
+      role: null,
+      userName: '',
+      email: '',
+      activeStudentId: IS_API_ENABLED ? null : 'STU-001',
+      activeCompanyId: IS_API_ENABLED ? null : 'CMP-01',
+      pendingVerifyEmail: '',
+      resetEmail: '',
+    });
     addToast('Signed out cleanly.', 'info');
   }, [addToast]);
 
@@ -287,14 +375,16 @@ export function IPMSProvider({ children }) {
           await hydrateFromBackend();
           setAuth((prev) => ({
             ...prev,
+            userName: res.user.name,
+            email: res.user.email,
             activeStudentId: res.student.id,
             pendingVerifyEmail: res.student.email,
           }));
           addToast('Registration created! Verify your institute email to continue.', 'success');
-          return res.student;
+          return { student: res.student, error: null };
         } catch (err) {
           addToast(err.message, 'error');
-          return null;
+          return { student: null, error: err.message };
         }
       }
 
@@ -338,6 +428,8 @@ export function IPMSProvider({ children }) {
       ]);
       setAuth((prev) => ({
         ...prev,
+        userName: newStudent.name,
+        email: newStudent.email,
         activeStudentId: newId,
         pendingVerifyEmail: newStudent.email,
       }));
@@ -349,7 +441,7 @@ export function IPMSProvider({ children }) {
         'New student registered via self-service portal.'
       );
       addToast('Registration created! Verify your institute email to continue.', 'success');
-      return newStudent;
+      return { student: newStudent, error: null };
     },
     [students.length, hydrateFromBackend, appendAudit, addToast]
   );
@@ -357,20 +449,51 @@ export function IPMSProvider({ children }) {
   const completeEmailVerification = useCallback(
     async (code = '482910') => {
       if (IS_API_ENABLED && auth.pendingVerifyEmail) {
-        await apiRequest('/auth/verify-email', {
-          method: 'POST',
-          body: { email: auth.pendingVerifyEmail, code },
-        }).catch(() => {});
+        try {
+          await apiRequest('/auth/verify-email', {
+            method: 'POST',
+            body: { email: auth.pendingVerifyEmail, code },
+          });
+          await hydrateFromBackend();
+        } catch (err) {
+          addToast(err.message, 'error');
+          return false;
+        }
       }
       setAuth((prev) => ({ ...prev, pendingVerifyEmail: '', role: 'Student' }));
       addToast('Email verified! Welcome to your Student Portal.', 'success');
+      return true;
     },
-    [auth.pendingVerifyEmail, addToast]
+    [auth.pendingVerifyEmail, hydrateFromBackend, addToast]
   );
 
-  const setResetEmail = useCallback((email) => {
-    setAuth((prev) => ({ ...prev, resetEmail: email }));
-  }, []);
+  const requestPasswordReset = useCallback(
+    async (email) => {
+      if (IS_API_ENABLED) {
+        await apiRequest('/auth/forgot-password', {
+          method: 'POST',
+          body: { email },
+        });
+      }
+      setAuth((prev) => ({ ...prev, resetEmail: email }));
+      addToast('Password reset instructions dispatched.', 'success');
+    },
+    [addToast]
+  );
+
+  const confirmPasswordReset = useCallback(
+    async (email, password) => {
+      if (IS_API_ENABLED) {
+        await apiRequest('/auth/reset-password', {
+          method: 'POST',
+          body: { email, password },
+        });
+      }
+      setAuth((prev) => ({ ...prev, resetEmail: '' }));
+      addToast('Password updated! You can now sign in with your new password.', 'success');
+    },
+    [addToast]
+  );
 
   // Student Actions
   const updateStudentProfile = useCallback(
@@ -513,6 +636,29 @@ export function IPMSProvider({ children }) {
       );
     },
     [students, runApiMutation, addToast]
+  );
+
+  const openResumeFile = useCallback(
+    async (studentId, resume) => {
+      if (!IS_API_ENABLED || resume.storageKey?.startsWith('seed/')) {
+        return { openedPdf: false };
+      }
+      try {
+        const res = await apiRequest(
+          `/students/${studentId}/resumes/${resume.id}/download`
+        );
+        if (res instanceof Blob) {
+          const url = URL.createObjectURL(res);
+          window.open(url, '_blank', 'noopener,noreferrer');
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+          return { openedPdf: true };
+        }
+        return { openedPdf: false };
+      } catch {
+        return { openedPdf: false };
+      }
+    },
+    []
   );
 
   const applyToOpening = useCallback(
@@ -1417,13 +1563,28 @@ export function IPMSProvider({ children }) {
 
   const resetDemoData = useCallback(async () => {
     if (IS_API_ENABLED) {
-      await runApiMutation(() => apiRequest('/demo/reset', { method: 'POST' }));
-      setAuth((prev) => ({
-        ...prev,
-        activeStudentId: 'STU-001',
-        activeCompanyId: 'CMP-01',
-      }));
-      addToast('Neon PostgreSQL demo data reset to initial state.', 'success');
+      try {
+        await apiRequest('/demo/reset', { method: 'POST' });
+        if (auth.role) {
+          const res = await apiRequest('/auth/demo-login', {
+            method: 'POST',
+            body: { role: auth.role },
+          });
+          setApiToken(res.token);
+          await hydrateFromBackend();
+          setAuth((prev) => ({
+            ...prev,
+            role: res.user.role,
+            userName: res.user.name,
+            email: res.user.email,
+            activeStudentId: res.user.studentId || null,
+            activeCompanyId: res.user.companyId || null,
+          }));
+        }
+        addToast('Neon PostgreSQL demo data reset to initial state.', 'success');
+      } catch (err) {
+        addToast(err.message || 'Failed to reset demo data.', 'error');
+      }
       return;
     }
 
@@ -1444,12 +1605,14 @@ export function IPMSProvider({ children }) {
       activeCompanyId: 'CMP-01',
     }));
     addToast('Demo data reset to initial state.', 'success');
-  }, [runApiMutation, addToast]);
+  }, [auth.role, hydrateFromBackend, addToast]);
 
-  const activeStudent =
-    students.find((s) => s.id === auth.activeStudentId) || students[0];
-  const activeCompany =
-    companies.find((c) => c.id === auth.activeCompanyId) || companies[0];
+  const activeStudent = auth.activeStudentId
+    ? students.find((s) => s.id === auth.activeStudentId) || students[0] || null
+    : students[0] || null;
+  const activeCompany = auth.activeCompanyId
+    ? companies.find((c) => c.id === auth.activeCompanyId) || companies[0] || null
+    : companies[0] || null;
 
   const value = {
     students,
@@ -1464,23 +1627,24 @@ export function IPMSProvider({ children }) {
     settings,
     auditLogs,
     auth,
+    authLoading,
     activeStudent,
     activeCompany,
     toasts,
     dismissToast,
     addToast,
     switchDemoRole,
-    setActiveStudentId,
-    setActiveCompanyId,
     loginWithCredentials,
     logout,
     registerStudent,
     completeEmailVerification,
-    setResetEmail,
+    requestPasswordReset,
+    confirmPasswordReset,
     updateStudentProfile,
     addStudentResume,
     setActiveResume,
     deleteStudentResume,
+    openResumeFile,
     applyToOpening,
     withdrawApplication,
     respondToOffer,

@@ -23,8 +23,14 @@ export function RecruiterInterviews() {
   } = useIPMS();
   const { loading, error, reload, triggerError } = useListState(true);
 
-  const companyOpenings = openings.filter((o) => o.companyId === activeCompany.id);
-  const openingIds = companyOpenings.map((o) => o.id);
+  const companyOpenings = useMemo(
+    () => openings.filter((o) => o.companyId === activeCompany.id),
+    [openings, activeCompany.id]
+  );
+  const openingIds = useMemo(
+    () => companyOpenings.map((o) => o.id),
+    [companyOpenings]
+  );
 
   const schedulableApps = useMemo(
     () =>
@@ -56,7 +62,8 @@ export function RecruiterInterviews() {
   });
   const [errors, setErrors] = useState({});
 
-  const selectedApp = applications.find((a) => a.id === form.applicationId) || schedulableApps[0];
+  const selectedApp =
+    schedulableApps.find((a) => a.id === form.applicationId) || schedulableApps[0];
 
   const clashes = useMemo(() => {
     if (!selectedApp || !form.date || !form.startTime || !form.endTime) return [];

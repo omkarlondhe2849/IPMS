@@ -7,15 +7,19 @@ import { useIPMS } from '../../context/IPMSContext';
 
 export function ResetPasswordPage() {
   const navigate = useNavigate();
-  const { auth, addToast } = useIPMS();
+  const { auth, confirmPasswordReset } = useIPMS();
+  const [email, setEmail] = useState(auth.resetEmail || '');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const nextErrors = {};
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      nextErrors.email = 'Valid registered email is required.';
+    }
     if (password.length < 8) {
       nextErrors.password = 'New password must be at least 8 characters.';
     }
@@ -29,11 +33,14 @@ export function ResetPasswordPage() {
 
     setErrors({});
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      addToast('Password updated! You can now sign in with your new password.', 'success');
+    try {
+      await confirmPasswordReset(email.trim(), password);
       navigate('/');
-    }, 300);
+    } catch (err) {
+      setErrors({ email: err.message || 'Could not reset password for this email.' });
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -47,14 +54,31 @@ export function ResetPasswordPage() {
           </div>
           <h1 className="mt-4 text-2xl font-bold text-[#002068]">Reset Password</h1>
           <p className="mt-1.5 text-sm text-[#6B7280]">
-            Setting a new password for{' '}
-            <span className="font-semibold text-[#002068]">
-              {auth.resetEmail || 'your IPMS account'}
-            </span>
-            .
+            Enter your registered email and choose a new password.
           </p>
 
           <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
+            <div>
+              <label htmlFor="reset-email" className="block text-lg font-semibold text-[#374151] mb-1">
+                Account Email
+              </label>
+              <input
+                id="reset-email"
+                type="email"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (errors.email) setErrors((p) => ({ ...p, email: '' }));
+                }}
+                placeholder="name@college.edu"
+                aria-invalid={Boolean(errors.email)}
+                className="w-full rounded-lg border border-[#E5E7EB] px-3.5 py-2.5 text-sm text-[#374151] focus:outline-none focus:ring-2 focus:ring-[#0037b3]"
+              />
+              {errors.email && (
+                <p className="mt-1 text-xs font-medium text-[#DC2626]">{errors.email}</p>
+              )}
+            </div>
+
             <div>
               <label htmlFor="reset-pw" className="block text-lg font-semibold text-[#374151] mb-1">
                 New Password

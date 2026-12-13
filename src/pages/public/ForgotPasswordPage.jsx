@@ -7,12 +7,12 @@ import { useIPMS } from '../../context/IPMSContext';
 
 export function ForgotPasswordPage() {
   const navigate = useNavigate();
-  const { setResetEmail, addToast } = useIPMS();
+  const { requestPasswordReset } = useIPMS();
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError('Please enter a valid registered email address.');
@@ -20,12 +20,14 @@ export function ForgotPasswordPage() {
     }
     setError('');
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      setResetEmail(email.trim());
-      addToast('Password reset link dispatched (demo mode).', 'success');
+    try {
+      await requestPasswordReset(email.trim());
       navigate('/reset-password');
-    }, 300);
+    } catch (err) {
+      setError(err.message || 'Unable to dispatch reset instructions.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -39,7 +41,7 @@ export function ForgotPasswordPage() {
           </div>
           <h1 className="mt-4 text-2xl font-bold text-[#002068]">Forgot Password</h1>
           <p className="mt-1.5 text-sm text-[#6B7280]">
-            Enter your institute or recruiter email to receive a password reset link.
+            Enter your institute or recruiter email to receive password reset instructions.
           </p>
 
           <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">

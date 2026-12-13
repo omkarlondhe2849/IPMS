@@ -61,9 +61,13 @@ export function StudentRegisterPage() {
 
     setErrors({});
     setLoading(true);
-    const created = await registerStudent(form);
+    const result = await registerStudent(form);
     setLoading(false);
-    if (created) {
+    if (result?.error) {
+      setErrors({ email: result.error });
+      return;
+    }
+    if (result?.student) {
       navigate('/verify-email');
     }
   };

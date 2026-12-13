@@ -59,25 +59,14 @@ const PORTAL_NAV = {
   ],
 };
 
-const ROLE_DEFAULT_ROUTES = {
-  Student: '/student/dashboard',
-  Recruiter: '/recruiter/dashboard',
-  TPO: '/tpo/dashboard',
-  Admin: '/admin/users',
-};
-
 export function PortalLayout({ role, title, children }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const navigate = useNavigate();
   const {
+    auth,
     activeStudent,
     activeCompany,
-    students,
-    companies,
     notifications,
-    switchDemoRole,
-    setActiveStudentId,
-    setActiveCompanyId,
     resetDemoData,
     logout,
   } = useIPMS();
@@ -94,24 +83,25 @@ export function PortalLayout({ role, title, children }) {
 
   const navItems = PORTAL_NAV[role] || [];
   const unreadCount =
-    role === 'Student'
-      ? notifications.filter((n) => n.userId === activeStudent?.id && !n.read).length
+    role === 'Student' && activeStudent
+      ? notifications.filter((n) => n.userId === activeStudent.id && !n.read).length
       : 0;
 
   const displayName =
-    role === 'Student'
+    auth.userName ||
+    (role === 'Student'
       ? activeStudent?.name
       : role === 'Recruiter'
       ? activeCompany?.contactName
       : role === 'TPO'
       ? 'Dr. Kavita Kulkarni'
-      : 'Ramesh Deshpande';
+      : 'Ramesh Deshpande');
 
   const displaySub =
     role === 'Student'
-      ? `${activeStudent?.branch} • ${activeStudent?.prn}`
+      ? `${activeStudent?.branch || ''} ${activeStudent?.prn ? `• ${activeStudent.prn}` : ''}`.trim()
       : role === 'Recruiter'
-      ? activeCompany?.name
+      ? activeCompany?.name || 'Recruiter'
       : role === 'TPO'
       ? 'Training & Placement Officer'
       : 'System Administrator';
@@ -123,15 +113,9 @@ export function PortalLayout({ role, title, children }) {
     .map((p) => p[0].toUpperCase())
     .join('');
 
-  const handleRoleSwitch = async (nextRole) => {
-    await switchDemoRole(nextRole);
-    navigate(ROLE_DEFAULT_ROUTES[nextRole]);
-    setMobileOpen(false);
-  };
-
-  const handleSignOut = () => {
-    logout();
-    navigate('/');
+  const handleSignOut = async () => {
+    await logout();
+    navigate('/', { replace: true });
   };
 
   const sidebarContent = (
@@ -156,7 +140,10 @@ export function PortalLayout({ role, title, children }) {
         </button>
       </div>
 
-      <nav aria-label={`${role} portal navigation`} className="flex-1 overflow-y-auto px-3 py-4 space-y-1.5 scrollbar-hide">
+      <nav
+        aria-label={`${role} portal navigation`}
+        className="flex-1 overflow-y-auto px-3 py-4 space-y-1.5 scrollbar-hide"
+      >
         {navItems.map((item) => {
           const Icon = item.icon;
           const showBadge = item.to === '/student/notifications' && unreadCount > 0;
@@ -252,65 +239,6 @@ export function PortalLayout({ role, title, children }) {
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
-          {/* Active persona switcher for Student / Recruiter */}
-          {role === 'Student' && (
-            <div className="hidden lg:flex items-center gap-1.5">
-              <label htmlFor="topbar-student-select" className="text-xs font-semibold text-[#64748B]">
-                Student:
-              </label>
-              <select
-                id="topbar-student-select"
-                value={activeStudent?.id}
-                onChange={(e) => setActiveStudentId(e.target.value)}
-                className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FF] px-2.5 py-1.5 text-xs font-semibold text-[#002068] focus:outline-none focus:ring-2 focus:ring-[#0037b3]"
-              >
-                {students.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({s.branch} • {s.status})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {role === 'Recruiter' && (
-            <div className="hidden lg:flex items-center gap-1.5">
-              <label htmlFor="topbar-company-select" className="text-xs font-semibold text-[#64748B]">
-                Company:
-              </label>
-              <select
-                id="topbar-company-select"
-                value={activeCompany?.id}
-                onChange={(e) => setActiveCompanyId(e.target.value)}
-                className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FF] px-2.5 py-1.5 text-xs font-semibold text-[#002068] focus:outline-none focus:ring-2 focus:ring-[#0037b3]"
-              >
-                {companies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.status})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* Quick Demo Role Switcher */}
-          <div className="hidden sm:flex items-center gap-1.5">
-            <label htmlFor="topbar-role-select" className="text-xs font-semibold text-[#64748B]">
-              Role:
-            </label>
-            <select
-              id="topbar-role-select"
-              value={role}
-              onChange={(e) => handleRoleSwitch(e.target.value)}
-              className="rounded-lg border border-[#E5E7EB] bg-[#EEF4FF] px-2.5 py-1.5 text-xs font-semibold text-[#002068] focus:outline-none focus:ring-2 focus:ring-[#0037b3]"
-            >
-              <option value="Student">Student</option>
-              <option value="Recruiter">Recruiter</option>
-              <option value="TPO">TPO</option>
-              <option value="Admin">Admin</option>
-            </select>
-          </div>
-
           {role === 'Student' && (
             <button
               type="button"
@@ -332,10 +260,10 @@ export function PortalLayout({ role, title, children }) {
               {initials}
             </div>
             <div className="hidden md:block leading-tight">
-              <p className="text-sm font-bold text-[#002068] truncate max-w-[140px]">
+              <p className="text-sm font-bold text-[#002068] truncate max-w-[160px]">
                 {displayName}
               </p>
-              <p className="text-xs text-[#64748B] truncate max-w-[160px]">
+              <p className="text-xs text-[#64748B] truncate max-w-[180px]">
                 {displaySub}
               </p>
             </div>

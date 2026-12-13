@@ -12,7 +12,7 @@ export function VerifyEmailPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!/^\d{6}$/.test(otp.trim())) {
       setError('Please enter a valid 6-digit verification code.');
@@ -20,11 +20,11 @@ export function VerifyEmailPage() {
     }
     setError('');
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      completeEmailVerification();
+    const ok = await completeEmailVerification(otp.trim());
+    setLoading(false);
+    if (ok) {
       navigate('/student/profile');
-    }, 300);
+    }
   };
 
   return (

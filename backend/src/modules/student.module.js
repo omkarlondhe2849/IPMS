@@ -136,9 +136,13 @@ router.get(
   '/:id/resumes/:resumeId/download',
   authenticate,
   asyncHandler(async (req, res) => {
-    const { resumeId } = req.params;
+    const { id, resumeId } = req.params;
+    if (req.user.role === 'Student' && req.user.student?.id !== id) {
+      throw new AppError('Students can only download their own resumes.', 403);
+    }
+
     const resume = await prisma.resume.findUnique({ where: { id: resumeId } });
-    if (!resume) throw new AppError('Resume not found.', 404);
+    if (!resume || resume.studentId !== id) throw new AppError('Resume not found.', 404);
 
     if (resume.storageKey.startsWith('seed/')) {
       return res.json({

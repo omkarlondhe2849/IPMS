@@ -15,6 +15,7 @@ export function StudentProfile() {
     addStudentResume,
     setActiveResume,
     deleteStudentResume,
+    openResumeFile,
     addToast,
   } = useIPMS();
 
@@ -467,7 +468,10 @@ export function StudentProfile() {
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={() => setPreviewResume(res)}
+                          onClick={async () => {
+                            const { openedPdf } = await openResumeFile(activeStudent.id, res);
+                            if (!openedPdf) setPreviewResume(res);
+                          }}
                           aria-label={`Preview ${res.fileName}`}
                           className="p-1.5 rounded border border-[#E5E7EB] text-[#002068] hover:bg-[#EEF4FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0037b3]"
                         >
