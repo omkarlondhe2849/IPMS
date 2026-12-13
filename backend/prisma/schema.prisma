@@ -1,0 +1,215 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String        @id @default(cuid())
+  name         String
+  email        String        @unique
+  passwordHash String
+  role         String        // Student | Recruiter | TPO | Admin
+  department   String
+  status       String        @default("Active") // Active | Inactive
+  emailVerified Boolean      @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  student      Student?
+  company      Company?
+  notifications Notification[]
+}
+
+model Student {
+  id                  String        @id
+  userId              String        @unique
+  user                User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name                String
+  email               String        @unique
+  prn                 String        @unique
+  branch              String
+  graduationYear      Int
+  cgpa                Float
+  backlogs            Int           @default(0)
+  phone               String        @default("")
+  status              String        @default("Pending") // Pending | Verified | Rejected
+  verificationComment String        @default("")
+  skills              Json          @default("[]")
+  semesterCgpas       Json          @default("[]")
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  resumes             Resume[]
+  applications        Application[]
+  interviews          Interview[]
+  offers              Offer[]
+}
+
+model Resume {
+  id         String   @id
+  studentId  String
+  student    Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  fileName   String
+  storageKey String
+  sizeKb     Int
+  uploadedAt String
+  isActive   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+}
+
+model Company {
+  id            String    @id
+  recruiterUserId String? @unique
+  recruiterUser User?     @relation(fields: [recruiterUserId], references: [id], onDelete: SetNull)
+  name          String
+  type          String    // Placement | Internship
+  status        String    @default("Pending Approval") // Approved | Pending Approval | Rejected
+  industry      String
+  location      String
+  website       String    @default("")
+  contactName   String
+  contactEmail  String
+  contactPhone  String    @default("")
+  description   String    @default("")
+  reviewComment String    @default("")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  openings      Opening[]
+}
+
+model PlacementDrive {
+  id           String    @id
+  name         String
+  academicYear Int
+  startDate    String
+  endDate      String
+  status       String    @default("Active")
+  coordinator  String
+  description  String    @default("")
+  createdAt    DateTime  @default(now())
+
+  openings     Opening[]
+}
+
+model Opening {
+  id               String          @id
+  companyId        String
+  company          Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  driveId          String?
+  drive            PlacementDrive? @relation(fields: [driveId], references: [id], onDelete: SetNull)
+  title            String
+  type             String          // Placement | Internship
+  packageLabel     String
+  packageNumericLpa Float          @default(0)
+  location         String
+  deadline         String
+  approvalStatus   String          @default("Draft") // Draft | Pending Approval | Approved | Rejected
+  tpoComment       String          @default("")
+  description      String
+  responsibilities Json            @default("[]")
+  minCgpa          Float
+  maxBacklogs      Int
+  allowedBranches  Json            @default("[]")
+  graduationYear   Int
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  applications     Application[]
+  interviews       Interview[]
+  offers           Offer[]
+}
+
+model Application {
+  id         String      @id
+  openingId  String
+  opening    Opening     @relation(fields: [openingId], references: [id], onDelete: Cascade)
+  studentId  String
+  student    Student     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  resumeId   String
+  status     String      @default("Applied")
+  appliedAt  String
+  history    Json        @default("[]")
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  interviews Interview[]
+  offer      Offer?
+
+  @@unique([studentId, openingId])
+}
+
+model Interview {
+  id            String      @id
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  openingId     String
+  opening       Opening     @relation(fields: [openingId], references: [id], onDelete: Cascade)
+  studentId     String
+  student       Student     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  roundName     String
+  date          String
+  startTime     String
+  endTime       String
+  mode          String      // Online | Offline
+  venueOrLink   String
+  notes         String      @default("")
+  result        String      @default("Pending") // Pending | Passed | Failed
+  createdAt     DateTime    @default(now())
+}
+
+model Offer {
+  id            String      @id
+  applicationId String      @unique
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  openingId     String
+  opening       Opening     @relation(fields: [openingId], references: [id], onDelete: Cascade)
+  studentId     String
+  student       Student     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  packageLabel  String
+  joiningDate   String
+  respondBy     String
+  status        String      @default("Pending") // Pending | Accepted | Declined
+  issuedAt      String
+  notes         String      @default("")
+  createdAt     DateTime    @default(now())
+}
+
+model Notification {
+  id        String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  date      String
+  read      Boolean  @default(false)
+  category  String   @default("General")
+  createdAt DateTime @default(now())
+}
+
+model SystemSetting {
+  id                       Int     @id @default(1)
+  branches                 Json    @default("[\"COMP\",\"IT\",\"ENTC\"]")
+  academicYears            Json    @default("[2025,2026,2027]")
+  activeAcademicYear       Int     @default(2026)
+  requireVerificationToApply Boolean @default(false)
+  maxActiveOffersPerStudent Int    @default(2)
+  allowOfferDecline        Boolean @default(true)
+  dreamOfferThresholdLpa   Float   @default(10.0)
+  maxResumeSizeMb          Int     @default(2)
+}
+
+model AuditLog {
+  id         String   @id
+  timestamp  String
+  actor      String
+  role       String
+  actionType String
+  target     String
+  details    String
+  createdAt  DateTime @default(now())
+}
