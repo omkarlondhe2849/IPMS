@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../db/prisma.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
+import { withCacheAside } from '../adapters/cache.adapter.js';
 
 const router = Router();
 
@@ -10,27 +11,30 @@ router.get(
   authenticate,
   requireRole('TPO', 'Admin'),
   asyncHandler(async (req, res) => {
-    const { year, branch, companyId, format } = req.query;
+    const { year = 'All', branch = 'All', companyId = 'All', format } = req.query;
+    const cacheKey = `ipms:reports:placements:${year}:${branch}:${companyId}`;
 
-    const apps = await prisma.application.findMany({
-      include: {
-        student: true,
-        opening: { include: { company: true } },
-      },
-      orderBy: { appliedAt: 'desc' },
-    });
+    const filtered = await withCacheAside(res, cacheKey, 45, async () => {
+      const apps = await prisma.application.findMany({
+        include: {
+          student: true,
+          opening: { include: { company: true } },
+        },
+        orderBy: { appliedAt: 'desc' },
+      });
 
-    const filtered = apps.filter((a) => {
-      if (year && year !== 'All' && Number(a.student.graduationYear) !== Number(year)) {
-        return false;
-      }
-      if (branch && branch !== 'All' && a.student.branch !== branch) {
-        return false;
-      }
-      if (companyId && companyId !== 'All' && a.opening.companyId !== companyId) {
-        return false;
-      }
-      return true;
+      return apps.filter((a) => {
+        if (year !== 'All' && Number(a.student.graduationYear) !== Number(year)) {
+          return false;
+        }
+        if (branch !== 'All' && a.student.branch !== branch) {
+          return false;
+        }
+        if (companyId !== 'All' && a.opening.companyId !== companyId) {
+          return false;
+        }
+        return true;
+      });
     });
 
     if (format === 'csv') {

@@ -5,6 +5,7 @@ import { authenticate, requireRole } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import { formatOpening, recordAudit } from '../utils/helpers.js';
+import { withCacheAside } from '../adapters/cache.adapter.js';
 
 const router = Router();
 
@@ -37,13 +38,16 @@ router.get(
   '/',
   authenticate,
   asyncHandler(async (req, res) => {
-    const where =
-      req.user.role === 'Student' ? { approvalStatus: 'Approved' } : {};
-    const openings = await prisma.opening.findMany({
-      where,
-      orderBy: { id: 'asc' },
+    const scope = req.user.role === 'Student' ? 'student' : 'all';
+    const openings = await withCacheAside(res, `ipms:openings:${scope}`, 60, async () => {
+      const where = scope === 'student' ? { approvalStatus: 'Approved' } : {};
+      const rows = await prisma.opening.findMany({
+        where,
+        orderBy: { id: 'asc' },
+      });
+      return rows.map(formatOpening);
     });
-    res.json({ openings: openings.map(formatOpening) });
+    res.json({ openings });
   })
 );
 

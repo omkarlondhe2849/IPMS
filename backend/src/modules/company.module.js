@@ -5,6 +5,7 @@ import { authenticate, requireRole } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import { recordAudit } from '../utils/helpers.js';
+import { withCacheAside } from '../adapters/cache.adapter.js';
 
 const router = Router();
 
@@ -29,7 +30,9 @@ router.get(
   '/',
   authenticate,
   asyncHandler(async (_req, res) => {
-    const companies = await prisma.company.findMany({ orderBy: { id: 'asc' } });
+    const companies = await withCacheAside(res, 'ipms:companies:all', 60, () =>
+      prisma.company.findMany({ orderBy: { id: 'asc' } })
+    );
     res.json({ companies });
   })
 );

@@ -7,6 +7,7 @@ import { validateBody } from '../middleware/validate.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { formatOpening, formatSettings, recordAudit } from '../utils/helpers.js';
 import { resetAndSeedDatabase } from '../../prisma/seedData.js';
+import { withCacheAside } from '../adapters/cache.adapter.js';
 
 const router = Router();
 
@@ -229,7 +230,10 @@ router.get(
   '/bootstrap',
   authenticate,
   asyncHandler(async (req, res) => {
-    const payload = await buildBootstrapPayload(prisma, req.user);
+    const cacheKey = `ipms:bootstrap:${req.user.role}:${req.user.id}`;
+    const payload = await withCacheAside(res, cacheKey, 30, () =>
+      buildBootstrapPayload(prisma, req.user)
+    );
     res.json(payload);
   })
 );
@@ -361,8 +365,11 @@ router.get(
   '/settings',
   authenticate,
   asyncHandler(async (_req, res) => {
-    const row = await prisma.systemSetting.findUnique({ where: { id: 1 } });
-    res.json({ settings: row ? formatSettings(row) : null });
+    const settings = await withCacheAside(res, 'ipms:settings:global', 120, async () => {
+      const row = await prisma.systemSetting.findUnique({ where: { id: 1 } });
+      return row ? formatSettings(row) : null;
+    });
+    res.json({ settings });
   })
 );
 

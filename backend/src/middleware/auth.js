@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { prisma } from '../db/prisma.js';
 import { AppError } from './errorHandler.js';
+import { cacheGet, cacheSet } from '../adapters/cache.adapter.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'ipms-dev-secret-change-in-production';
 
@@ -30,10 +31,21 @@ export async function authenticate(req, _res, next) {
     }
 
     const decoded = jwt.verify(token, JWT_SECRET);
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.sub },
-      include: { student: true, company: true },
-    });
+    const cacheKey = `ipms:auth:user:${decoded.sub}`;
+    const cached = await cacheGet(cacheKey);
+    let user = cached.value;
+
+    if (!user) {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: decoded.sub },
+        include: { student: true, company: true },
+      });
+      if (dbUser) {
+        const { passwordHash: _omitted, ...safeUser } = dbUser;
+        user = safeUser;
+        await cacheSet(cacheKey, user, 30);
+      }
+    }
 
     if (!user) {
       throw new AppError('User session no longer exists.', 401);

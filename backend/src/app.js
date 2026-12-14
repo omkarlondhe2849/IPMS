@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 
 import { apiLimiter } from './middleware/rateLimit.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { cacheInvalidationMiddleware, getCacheHealth } from './adapters/cache.adapter.js';
 
 import authRoutes from './modules/auth.module.js';
 import studentRoutes from './modules/student.module.js';
@@ -42,15 +43,18 @@ export function createApp() {
         return callback(new Error('Not allowed by CORS'));
       },
       credentials: true,
+      exposedHeaders: ['X-Cache', 'X-Cache-Backend'],
     })
   );
 
   app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
   app.use('/api/v1', apiLimiter);
+  app.use('/api/v1', cacheInvalidationMiddleware);
 
-  app.get('/api/v1/health', (_req, res) => {
-    res.json({ ok: true, service: 'ipms-backend', version: 'v1' });
+  app.get('/api/v1/health', async (_req, res) => {
+    const cache = await getCacheHealth();
+    res.json({ ok: true, service: 'ipms-backend', version: 'v1', cache });
   });
 
   // 12 Modular Monolith Domain Modules

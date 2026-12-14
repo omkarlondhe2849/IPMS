@@ -5,6 +5,7 @@ import { authenticate, requireRole } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import { recordAudit } from '../utils/helpers.js';
+import { withCacheAside } from '../adapters/cache.adapter.js';
 
 const router = Router();
 
@@ -22,16 +23,17 @@ router.get(
   '/',
   authenticate,
   asyncHandler(async (_req, res) => {
-    const drives = await prisma.placementDrive.findMany({
-      include: { openings: { select: { id: true } } },
-      orderBy: { id: 'asc' },
-    });
-    res.json({
-      drives: drives.map((d) => ({
+    const drives = await withCacheAside(res, 'ipms:drives:all', 60, async () => {
+      const rows = await prisma.placementDrive.findMany({
+        include: { openings: { select: { id: true } } },
+        orderBy: { id: 'asc' },
+      });
+      return rows.map((d) => ({
         ...d,
         openingIds: d.openings.map((o) => o.id),
-      })),
+      }));
     });
+    res.json({ drives });
   })
 );
 
