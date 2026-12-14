@@ -8,6 +8,7 @@ import { validateBody } from '../middleware/validate.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import { sendMail } from '../adapters/mail.adapter.js';
 import { recordAudit } from '../utils/helpers.js';
+import { buildBootstrapPayload } from './admin.module.js';
 
 const router = Router();
 
@@ -70,6 +71,7 @@ router.post(
 
     const token = signAuthToken(user);
     setSessionCookie(res, token);
+    const bootstrap = await buildBootstrapPayload(prisma, user);
 
     res.json({
       token,
@@ -82,6 +84,7 @@ router.post(
         studentId: user.student?.id || null,
         companyId: user.company?.id || null,
       },
+      bootstrap,
     });
   })
 );
@@ -91,39 +94,37 @@ router.post(
   validateBody(demoLoginSchema),
   asyncHandler(async (req, res) => {
     const { role, studentId, companyId } = req.body;
-    let user = null;
+    let fullUser = null;
 
     if (role === 'Student' && studentId) {
       const stu = await prisma.student.findUnique({
         where: { id: studentId },
-        include: { user: true },
+        include: { user: { include: { student: true, company: true } } },
       });
-      user = stu?.user || null;
+      fullUser = stu?.user || null;
     } else if (role === 'Recruiter' && companyId) {
       const cmp = await prisma.company.findUnique({
         where: { id: companyId },
-        include: { recruiterUser: true },
+        include: { recruiterUser: { include: { student: true, company: true } } },
       });
-      user = cmp?.recruiterUser || null;
+      fullUser = cmp?.recruiterUser || null;
     }
 
-    if (!user) {
-      user = await prisma.user.findFirst({
+    if (!fullUser) {
+      fullUser = await prisma.user.findFirst({
         where: { role, status: 'Active' },
+        include: { student: true, company: true },
+        orderBy: { id: 'asc' },
       });
     }
 
-    if (!user) {
+    if (!fullUser) {
       throw new AppError(`No active ${role} demo account available.`, 404);
     }
 
-    const fullUser = await prisma.user.findUnique({
-      where: { id: user.id },
-      include: { student: true, company: true },
-    });
-
     const token = signAuthToken(fullUser);
     setSessionCookie(res, token);
+    const bootstrap = await buildBootstrapPayload(prisma, fullUser);
 
     res.json({
       token,
@@ -136,6 +137,7 @@ router.post(
         studentId: fullUser.student?.id || null,
         companyId: fullUser.company?.id || null,
       },
+      bootstrap,
     });
   })
 );

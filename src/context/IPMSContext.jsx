@@ -100,9 +100,8 @@ export function IPMSProvider({ children }) {
     }, 5500);
   }, []);
 
-  const hydrateFromBackend = useCallback(async () => {
-    if (!IS_API_ENABLED) return;
-    const data = await apiRequest('/bootstrap');
+  const applyBootstrapData = useCallback((data) => {
+    if (!data) return;
     setStudents(data.students || []);
     setCompanies(data.companies || []);
     setOpenings(data.openings || []);
@@ -115,6 +114,12 @@ export function IPMSProvider({ children }) {
     if (data.settings) setSettings(data.settings);
     setAuditLogs(data.auditLogs || []);
   }, []);
+
+  const hydrateFromBackend = useCallback(async () => {
+    if (!IS_API_ENABLED) return;
+    const data = await apiRequest('/bootstrap');
+    applyBootstrapData(data);
+  }, [applyBootstrapData]);
 
   // Restore JWT session across browser refreshes when connected to backend
   useEffect(() => {
@@ -224,7 +229,11 @@ export function IPMSProvider({ children }) {
             },
           });
           setApiToken(res.token);
-          await hydrateFromBackend();
+          if (res.bootstrap) {
+            applyBootstrapData(res.bootstrap);
+          } else {
+            await hydrateFromBackend();
+          }
           setAuth((prev) => ({
             ...prev,
             role: res.user.role,
@@ -263,7 +272,11 @@ export function IPMSProvider({ children }) {
             body: { email, password },
           });
           setApiToken(res.token);
-          await hydrateFromBackend();
+          if (res.bootstrap) {
+            applyBootstrapData(res.bootstrap);
+          } else {
+            await hydrateFromBackend();
+          }
           setAuth((prev) => ({
             ...prev,
             role: res.user.role,
@@ -372,7 +385,11 @@ export function IPMSProvider({ children }) {
             body: payload,
           });
           setApiToken(res.token);
-          await hydrateFromBackend();
+          if (res.bootstrap) {
+            applyBootstrapData(res.bootstrap);
+          } else {
+            await hydrateFromBackend();
+          }
           setAuth((prev) => ({
             ...prev,
             userName: res.user.name,
@@ -1571,7 +1588,11 @@ export function IPMSProvider({ children }) {
             body: { role: auth.role },
           });
           setApiToken(res.token);
-          await hydrateFromBackend();
+          if (res.bootstrap) {
+            applyBootstrapData(res.bootstrap);
+          } else {
+            await hydrateFromBackend();
+          }
           setAuth((prev) => ({
             ...prev,
             role: res.user.role,
